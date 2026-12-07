@@ -89,7 +89,8 @@ jobs:
       - name: Init and update submodules
         run: git submodule update --init --recursive
       - name: Build wfmash with -march=native and without (PORTABLE)
-        run: grep -o -w -m1 'avx512vl\|avx2' /proc/cpuinfo &&
+        run: grep -m1 '^model name' /proc/cpuinfo && grep -m1 '^flags' /proc/cpuinfo | grep -o -w -E 'avx2|avx512f|avx512cd|avx512vl' | sort | tr '\n' ' ' &&
+          echo | gcc -march=native -dM -E - | grep -o -E '__AVX2__|__AVX512(F|CD|VL)__' | sort | tr '\n' ' ' &&
           cmake -H. -Bbuild-native -D CMAKE_BUILD_TYPE=Release && cmake --build build-native -- -j 2 &&
           cmake -H. -Bbuild-portable -D CMAKE_BUILD_TYPE=Release -DPORTABLE=ON && cmake --build build-portable -- -j 2 &&
           grep -rq --include=flags.make -e -march=native build-native &&
