@@ -89,9 +89,12 @@ jobs:
       - name: Init and update submodules
         run: git submodule update --init --recursive
       - name: Build wfmash with -march=native and without (PORTABLE)
-        run: grep -o -w -m1 'avx512vl\|avx2' /proc/cpuinfo &&
+        run: grep -m1 '^model name' /proc/cpuinfo && grep -m1 '^flags' /proc/cpuinfo | grep -o -w -E 'avx2|avx512f|avx512cd|avx512vl' | sort | tr '\n' ' ' &&
+          echo | gcc -march=native -dM -E - | grep -o -E '__AVX2__|__AVX512(F|CD|VL)__' | sort | tr '\n' ' ' &&
           cmake -H. -Bbuild-native -D CMAKE_BUILD_TYPE=Release && cmake --build build-native -- -j 2 &&
-          cmake -H. -Bbuild-portable -D CMAKE_BUILD_TYPE=Release -DPORTABLE=ON && cmake --build build-portable -- -j 2
+          cmake -H. -Bbuild-portable -D CMAKE_BUILD_TYPE=Release -DPORTABLE=ON && cmake --build build-portable -- -j 2 &&
+          grep -rq --include=flags.make -e -march=native build-native &&
+          ! grep -rq --include=flags.make -e -march=native build-portable
       - name: Both builds give the same alignments (the SIMD and scalar WFA2 kernels must agree)
         run: for b in native portable; do build-$b/bin/wfmash data/reference.fa.gz data/reads.500bps.fa.gz -s 0.5k -t 2 | sed 's/\tch:Z:[^\t]*//' | sort > reads.500bps.$b.paf; done &&
           wc -l reads.500bps.native.paf && diff reads.500bps.native.paf reads.500bps.portable.paf
