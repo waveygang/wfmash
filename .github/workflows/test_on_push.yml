@@ -71,3 +71,27 @@ jobs:
         run: cmake -H. -Bbuild-agc -D CMAKE_BUILD_TYPE=Release -DAGC_ROOT=/tmp/agc && cmake --build build-agc -- -j 2
       - name: AGC input produces identical output to FASTA
         run: WFMASH=build-agc/bin/wfmash PATH="/tmp/agc/bin:$PATH" scripts/test_agc.sh data/LPA.subset.fa.gz -n 10 -L
+
+  isa_equivalence:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v2
+      - name: Install required packages
+        run: sudo apt-get update && sudo apt-get install -y
+          git
+          cmake
+          make
+          g++
+          libgsl-dev
+          zlib1g-dev
+          libhts-dev
+          libjemalloc-dev
+      - name: Init and update submodules
+        run: git submodule update --init --recursive
+      - name: Build wfmash with -march=native and without (PORTABLE)
+        run: grep -o -w -m1 'avx512vl\|avx2' /proc/cpuinfo &&
+          cmake -H. -Bbuild-native -D CMAKE_BUILD_TYPE=Release && cmake --build build-native -- -j 2 &&
+          cmake -H. -Bbuild-portable -D CMAKE_BUILD_TYPE=Release -DPORTABLE=ON && cmake --build build-portable -- -j 2
+      - name: Both builds give the same alignments (the SIMD and scalar WFA2 kernels must agree)
+        run: for b in native portable; do build-$b/bin/wfmash data/reference.fa.gz data/reads.500bps.fa.gz -s 0.5k -t 2 | sed 's/\tch:Z:[^\t]*//' | sort > reads.500bps.$b.paf; done &&
+          wc -l reads.500bps.native.paf && diff reads.500bps.native.paf reads.500bps.portable.paf
