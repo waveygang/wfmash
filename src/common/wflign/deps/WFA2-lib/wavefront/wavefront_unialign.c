@@ -48,6 +48,26 @@
 #include "wavefront_backtrace.h"
 #include "wavefront_backtrace_buffer.h"
 
+/**
+ * Decide whether the current alignment uses the Singletrack backtrace. It
+ * replaces the classic high-memory backtrace for full gap-affine/affine2p
+ * alignments.
+ *
+ * @param wf_aligner The wavefront aligner (sequences already set).
+ * @return True if the alignment must use the Singletrack backtrace.
+ */
+bool wavefront_unialign_singletrack(
+    wavefront_aligner_t* const wf_aligner) {
+  // Parameters
+  const distance_metric_t distance_metric = wf_aligner->penalties.distance_metric;
+  // Checks
+  if (wf_aligner->memory_mode != wavefront_memory_high) return false;
+  if (wf_aligner->align_mode != wf_align_regular) return false;
+  if (wf_aligner->alignment_scope != compute_alignment) return false;
+  if (distance_metric != gap_affine && distance_metric != gap_affine_2p) return false;
+  return true;
+}
+
 /*
  * Initialize alignment
  */
@@ -88,6 +108,7 @@ void wavefront_unialign_init(
   // Initialize wavefront-aligner (to perform a new alignment)
   wf_aligner->component_begin = component_begin;
   wf_aligner->component_end = component_end;
+  wf_aligner->singletrack = wavefront_unialign_singletrack(wf_aligner);
   wavefront_aligner_init(wf_aligner,0);
   // Clear cigar
   cigar_clear(wf_aligner->cigar);
@@ -167,7 +188,10 @@ void wavefront_unialign_terminate(
       const int offset = wf_aligner->alignment_end_pos.offset;
       cigar->end_v = WAVEFRONT_V(k,offset);
       cigar->end_h = WAVEFRONT_H(k,offset);
-      cigar->score = wavefront_compute_classic_score(wf_aligner,cigar->end_v,cigar->end_h,score);
+      const int alignment_end_score = (wf_aligner->alignment_end_pos.score >= 0) ?
+          wf_aligner->alignment_end_pos.score : score;
+      cigar->score = wavefront_compute_classic_score(
+          wf_aligner,cigar->end_v,cigar->end_h,alignment_end_score);
       align_status->dropped = true;
       align_status->status = WF_STATUS_ALG_PARTIAL;
     }
@@ -189,14 +213,24 @@ void wavefront_unialign_terminate(
             mwavefront->bt_pcigar[alignment_end_k],
             mwavefront->bt_prev[alignment_end_k]);
       } else {
+        // Drop heuristics (Z-drop) can select an endpoint reached at an
+        // earlier score. The traceback must start from that score.
+        const int alignment_end_score =
+            (align_status->status == WF_STATUS_END_UNREACHABLE &&
+             wf_aligner->alignment_end_pos.score >= 0) ?
+                wf_aligner->alignment_end_pos.score : score;
         // Backtrace alignment
         if (wf_aligner->penalties.distance_metric <= gap_linear) {
           wavefront_backtrace_linear(wf_aligner,
-              score,alignment_end_k,alignment_end_offset);
+              alignment_end_score,alignment_end_k,alignment_end_offset);
+        } else if (wf_aligner->singletrack) {
+          wavefront_backtrace_affine_singletrack(wf_aligner,
+              wf_aligner->component_begin,wf_aligner->component_end,
+              alignment_end_score,alignment_end_k,alignment_end_offset);
         } else {
           wavefront_backtrace_affine(wf_aligner,
               wf_aligner->component_begin,wf_aligner->component_end,
-              score,alignment_end_k,alignment_end_offset);
+              alignment_end_score,alignment_end_k,alignment_end_offset);
         }
       }
     }
@@ -225,7 +259,24 @@ void wavefront_unialign_terminate(
       const int offset = wf_aligner->alignment_end_pos.offset;
       cigar->end_v = WAVEFRONT_V(k,offset);
       cigar->end_h = WAVEFRONT_H(k,offset);
-      cigar->score = wavefront_compute_classic_score(wf_aligner,cigar->end_v,cigar->end_h,score);
+      const distance_metric_t distance_metric = wf_aligner->penalties.distance_metric;
+
+      // With heuristics, there are cases where the CIGAR score
+      // can difer from the aligner's (e.g., when a gap is closed and reopened).
+      // We need to recompute the score from the CIGAR. In these cases, the CIGAR score must be recomputed.
+      if (wf_aligner->heuristic.strategy != wf_heuristic_none &&
+          (distance_metric == gap_affine || distance_metric == gap_affine_2p)) {
+        cigar_t cigar_view = wavefront_aligner_cigar_endsfree_view(wf_aligner);
+        if (cigar_view.begin_offset >= cigar_view.end_offset) {
+          cigar->score = 0;
+        } else if (distance_metric == gap_affine) {
+          cigar->score = cigar_score_gap_affine(&cigar_view,&wf_aligner->penalties.affine_penalties);
+        } else {
+          cigar->score = cigar_score_gap_affine2p(&cigar_view,&wf_aligner->penalties.affine2p_penalties);
+        }
+      } else {
+        cigar->score = wavefront_compute_classic_score(wf_aligner,cigar->end_v,cigar->end_h,score);
+      }
       // Set status
       if (unreachable) {
         align_status->status = WF_STATUS_ALG_PARTIAL;

@@ -58,13 +58,14 @@ Section [WFA2-lib features](#wfa2.features) explores the most relevant options a
     * [Memory modes](#wfa2.mem)
     * [Heuristic modes](#wfa2.heuristics)
     * [Technical notes](#wfa2.other.notes)
-* [Reporting Bugs and Feature Request](#wfa2.complains)
+* [Reporting Bugs and Feature Request](#wfa2.bugs)
 * [License](#wfa2.licence)
 * [Citation](#wfa2.cite)
 
 ### 1.5 Important notes and clarifications
 
 - The WFA algorithm is an **exact algorithm**. If no heuristic is applied (e.g., band or adaptive pruning), the core algorithm guarantees to always find the optimal solution (i.e., best alignment score). Since its first release, some authors have incorrectly referred to the WFA as approximated or heuristic; this is not the case.
+  The default attributes (`wavefront_aligner_attr_default`) enable `wf-adaptive`, and the C++ `WFAligner` constructors use the same defaults. To disable heuristics and retain the no-heuristic exactness guarantee, set `attributes.heuristic.strategy = wf_heuristic_none` (C) or call `setHeuristicNone()` (C++).
 
 
 - Given two sequences of length `n`, traditional dynamic-programming (DP) based methods (like Smith-Waterman or Needleman-Wunsch) compute the optimal alignment in `O(n^2)` time, using `O(n^2)` memory. In contrast, the WFA algorithm requires `O(ns+s^2)` time and `O(s^2)` memory (with `s` the optimal alignment score). Therefore, **the memory consumption of the WFA algorithm is not intrinsically higher than that of other methods**. Most DP-based methods can use heuristics (like banded, X-drop, or Z-drop) to reduce the execution time and the memory usage at the expense of losing accuracy. Likewise, **the WFA algorithm can also use heuristics to reduce the execution time and memory usage**. Moreover, the memory mode `ultralow` uses the BiWFA algorithm to execute in `O(ns+s^2)` time and linear `O(s)` memory.
@@ -448,6 +449,24 @@ WFA2's heuristics are classified into the following categories: ['wf-adaptive'](
   attributes.heuristic.strategy = wf_heuristic_none;
 ```
 
+- **Maximum alignment steps.** This option stops the alignment once the wavefront score reaches a specified limit. The limit applies to the WFA score, not to the number of edits or DP cells computed. By default, `max_alignment_steps` is set to `INT_MAX` (unlimited). Reaching the limit returns `WF_STATUS_MAX_STEPS_REACHED`. In that case, no complete alignment or CIGAR is available.
+
+```C
+  wavefront_aligner_attr_t attributes = wavefront_aligner_attr_default;
+  attributes.distance_metric = gap_affine;
+  attributes.affine_penalties.mismatch = 6;
+  attributes.affine_penalties.gap_opening = 4;
+  attributes.affine_penalties.gap_extension = 2;
+  attributes.heuristic.strategy = wf_heuristic_none;
+  attributes.system.max_alignment_steps = 9; // Allow a total penalty of up to 8
+```
+
+When the match penalty is zero, the threshold can be set directly from the desired WFA score. The limit is exclusive, so set `max_alignment_steps` to one more than the maximum permitted score. For example, with $X=6$, $O=4$, and $E=2$, a two-base gap costs 8, so a limit of 9 allows that alignment. The score reported by WFA for weighted penalties is the negative of the total penalty.
+
+When the match penalty is nonzero, WFA internally uses Eizenga's transformation to obtain an equivalent score. The threshold must be transformed in the same way before setting `max_alignment_steps`. For an end-to-end alignment, let $M$ be the match reward (`M = -attributes.affine_penalties.match`), $|P|$ and $|T|$ the sequence lengths, and $S$ the reported alignment score. The equivalent WFA score is $s=M(|P|+|T|)-2S$. To retain alignments with a reported score of at least $S_{min}$, set `max_alignment_steps` to $M(|P|+|T|)-2S_{min}+1$. For ends-free alignment, the transformation also needs to account for the free ends.
+
+This limit can be combined with the heuristics below; set `attributes.heuristic.strategy = wf_heuristic_none` when an exact threshold comparison is required.
+
 - <a name="wfa2.wfadaptive"></a> **Heuristic wf-adaptive.** This WFA heuristic removes outer diagonals that are extremely far behind compared to other ones in the same wavefront. Unlike other methods, the adaptive-wavefront reduction heuristic prunes based on the potential of the diagonal to lead to the optimal solution without previous knowledge of the error between the sequences.
 
 ```C
@@ -473,7 +492,7 @@ WFA2's heuristics are classified into the following categories: ['wf-adaptive'](
 </table>
 </p>
 
-- <a name="wfa2.drops"></a> **Heuristic drops.** This heuristic compares the maximum score computed so far with the score of the last computed cells. Depending on the score difference, these heuristic strategies can reduce the size of the wavefront computed or even abandon the alignment process. In the case of zero-match alignment, $M=1$ will be assumed just for computation of the score drop. Also note that this heuristic is not compatible with distances 'edit' or 'indel'. In this category, WFA2 implements 'X-drop' and 'Z-drop'.
+- <a name="wfa2.drops"></a> **Heuristic drops.** This heuristic compares the maximum score computed so far with the score of the last computed cells. Depending on the score difference, these heuristic strategies can reduce the size of the wavefront computed or even abandon the alignment process. In the case of zero-match alignment, $M=1$ will be assumed just for computation of the score drop. Also note that this heuristic is not compatible with distances 'edit' or 'indel', nor with BiWFA (memory mode 'ultralow'). In this category, WFA2 implements 'X-drop' and 'Z-drop'.
 
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;**X-drop** implements the classical X-drop heuristic. For each diagonal $k$, the X-drop heuristic compares the current score $sw_k$ with the maximum observed score so far $sw_{max}$. If the difference drops more than the $xdrop$ parameter (i.e., $sw_{max} - sw_k > xdrop$), the heuristic prunes the diagonal $k$ as it is unlikely to lead to the optimum alignment. If all the diagonals are pruned under this criteria, the alignment process is abandoned.
 
@@ -484,7 +503,7 @@ WFA2's heuristics are classified into the following categories: ['wf-adaptive'](
   attributes.heuristic.steps_between_cutoffs = 100;
 ```
 
-&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;**Z-drop** implements the Z-drop heuristic (as described in Minimap2). This heuristic halts the alignment process if the score drops too fast in the diagonal direction. Let $sw_{max}$ be the maximum observed score so far, computed at cell $(i',j')$. Then, let $sw$ be the maximum score found in the last computed wavefront, computed at cell $(i,j)$. The Z-drop heuristic stops the alignment process if $sw_{max} - sw > zdrop + gap_e·|(i-i')-(j-j')|$, being $gap_e$ the gap-extension penalty and $zdrop$ a parameter of the heuristic.
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;**Z-drop** implements a Z-drop heuristic based on the one in Minimap2. This heuristic halts the alignment process if the score drops too fast. Let $sw_{max}$ be the maximum observed score so far, and let $sw$ be the maximum score found in the last computed wavefront. The Z-drop heuristic stops the alignment process if $sw_{max} - sw > zdrop$ (being $zdrop$ a parameter of the heuristic) for longer than the largest single penalty (a mismatch, or a gap opening plus extension). This avoids stopping while the best alignment is paying a mismatch or a gap and has no cell in the last computed wavefront. When the alignment stops, it is reported as a partial alignment ending at the cell of $sw_{max}$.
 
 
 ```C
@@ -604,3 +623,5 @@ Miquel Moretó has contributed with fruitful technical discussions and tireless 
 **Santiago Marco-Sola, Juan Carlos Moure, Miquel Moreto, Antonio Espinosa**. ["Fast gap-affine pairwise alignment using the wavefront algorithm."](https://doi.org/10.1093/bioinformatics/btaa777). Bioinformatics, 2020.
 
 **Santiago Marco-Sola, Jordan M Eizenga, Andrea Guarracino, Benedict Paten, Erik Garrison, Miquel Moreto**. ["Optimal gap-affine alignment in O(s) space"](https://doi.org/10.1093/bioinformatics/btad074). Bioinformatics, 2023.
+
+**Lorien Lopez-Villellas, Cristian Iniguez, Albert Jimenez-Blanco, Quim Aguado-Puig, Miquel Moreto, Jesus Alastruey-Benede, Pablo Ibanez, Santiago Marco-Sola**. ["Singletrack: an algorithm for improving memory consumption and performance of gap-affine sequence alignment"](https://doi.org/10.1093/bioinformatics/btag183). Bioinformatics, 2026.
