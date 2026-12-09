@@ -685,10 +685,12 @@ namespace skch
                                   OutputHandler::reportReadMappings(mappings, chainInfo, queryName, std::cout, 
                                                                   *idManager, param, processMappingResults, input->len);
                                   std::cout.flush();
+                                  CommonFunc::checkOutput(std::cout, param.outFileName, "write");
                               } else {
                                   OutputHandler::reportReadMappings(mappings, chainInfo, queryName, *persistent_outstream, 
                                                                   *idManager, param, processMappingResults, input->len);
                                   persistent_outstream->flush();
+                                  CommonFunc::checkOutput(*persistent_outstream, param.outFileName, "write");
                               }
                           }
                       }).name("query_" + queryName);
@@ -783,6 +785,7 @@ namespace skch
           // Close the persistent stream at the very end
           if (persistent_outstream && persistent_outstream->is_open()) {
               persistent_outstream->close();
+              CommonFunc::checkOutput(*persistent_outstream, param.outFileName, "close");
           }
 
           if (exit_after_indices) {
@@ -859,8 +862,10 @@ namespace skch
                   
                   if (!is_stdout) {
                       outstrm.close();
+                      CommonFunc::checkOutput(outstrm, param.outFileName, "write/close");
                   } else {
                       std::cout.flush();
+                      CommonFunc::checkOutput(std::cout, param.outFileName, "write/flush");
                   }
                   
                   std::cerr << "[wfmash::mashmap] Wrote " << final_mapping_count 

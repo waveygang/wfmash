@@ -632,6 +632,7 @@ namespace skch
         writePosListBinary(outStream);
         // Removed writeFreqKmersBinary call
         outStream.close();
+        CommonFunc::checkOutput(outStream, indexFilename.string(), "index write/close");
       }
 
       void writeSubIndexHeader(std::ofstream& outStream, const std::vector<std::string>& target_subset, size_t batch_idx = 0, size_t total_batches = 1) 
