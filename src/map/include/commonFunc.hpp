@@ -17,6 +17,9 @@
 #include <numeric>
 #include <queue>
 #include <sstream>
+#include <cerrno>
+#include <cstring>
+#include <iostream>
 
 //Own includes
 #include "map/include/map_parameters.hpp"
@@ -36,6 +39,13 @@ namespace skch {
     namespace CommonFunc {
         //seed for murmerhash
         const int seed = 42;
+
+        /// Exit with status 1 if a write, flush or close on an output stream failed (e.g. ENOSPC, no space left on device)
+        inline void checkOutput(const std::ostream& out, const std::string& path, const char* step) {
+            if (!out.fail()) return;
+            std::cerr << "[wfmash] Error: " << step << " failed for output " << path << ": " << std::strerror(errno) << std::endl;
+            std::exit(1);
+        }
 
         // Pivot to keep track of sketch border
         template <typename I>

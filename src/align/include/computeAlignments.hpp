@@ -326,6 +326,7 @@ namespace align
                           break;
                       } else if (paf_lines != nullptr) {
                           outstrm << *paf_lines;
+                          skch::CommonFunc::checkOutput(outstrm, param.pafOutputFile, "write");
                           delete paf_lines;
                       } else {
                           std::this_thread::sleep_for(100ns);
@@ -460,6 +461,8 @@ namespace align
           }
           // and finally the writer
           writer.join();
+          outstrm.close();
+          skch::CommonFunc::checkOutput(outstrm, param.pafOutputFile, "write/close");
 #ifdef WFA_PNG_TSV_TIMING
           writer_tsv.join();
           writer_patching_tsv.join();

@@ -673,6 +673,8 @@ namespace skch
 
           reportReadMappings(allReadMappings, "", outstrm);
         }
+        outstrm.close();
+        CommonFunc::checkOutput(outstrm, param.outFileName, "write/close");
 
         progress.finish();
 
@@ -1008,6 +1010,7 @@ namespace skch
           {
             //Report mapping
             reportReadMappings(output->readMappings, output->qseqName, outstrm);
+            CommonFunc::checkOutput(outstrm, param.outFileName, "write");
           }
 
           //progress.increment(output->qseqLen/2 + (output->qseqLen % 2 != 0));
