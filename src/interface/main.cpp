@@ -175,6 +175,8 @@ int main(int argc, char** argv) {
             << "\t" << "id:f:" << e.mashmap_estimated_identity
             << "\n";
         }
+        outstrm.close();
+        skch::CommonFunc::checkOutput(outstrm, align_parameters.mashmapPafFile, "write/close");
     }
 
     if (align_parameters.sam_format) {
@@ -228,6 +230,7 @@ int main(int argc, char** argv) {
         outstrm << "@PG\tID:wfmash\tPN:wfmash\tVN:0.1\tCL:wfmash\n";
 
         outstrm.close();
+        skch::CommonFunc::checkOutput(outstrm, align_parameters.pafOutputFile, "SAM header write/close");
     }
 
     align::printCmdOptions(align_parameters);
