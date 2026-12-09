@@ -996,6 +996,7 @@ namespace skch
                                << "\n";
                 }
                 scaffoldOut.flush();
+                CommonFunc::checkOutput(scaffoldOut, param.scaffold_output_file, "scaffold write");
             }
         }
 

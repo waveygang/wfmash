@@ -439,6 +439,7 @@ void computeAlignmentsTaskflow() {
 
     // Close output stream
     outstream.close();
+    skch::CommonFunc::checkOutput(outstream, param.pafOutputFile, "write/close");
 
     // End timing
     auto end_time = std::chrono::high_resolution_clock::now();
@@ -539,6 +540,7 @@ void processMappingRecord(
             if (total_alignments_processed.load(std::memory_order_relaxed) % 1000 == 0) {
                 outstream.flush();
             }
+            skch::CommonFunc::checkOutput(outstream, param.pafOutputFile, "write");
         }
 
     } catch (const std::exception& e) {

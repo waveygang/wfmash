@@ -13,6 +13,7 @@
 #include <chrono>
 #include <functional>
 #include <cstdio>
+#include <unistd.h>
 #include <iomanip>
 #include <memory>
 #ifdef __GLIBC__
@@ -211,6 +212,7 @@ int main(int argc, char** argv) {
 
             if (outFile.is_open()) {
                 outFile.close();
+                skch::CommonFunc::checkOutput(outFile, map_parameters.outFileName, "write/close");
             }
         } else {
             // Normal MinHash-based mapping
@@ -221,6 +223,12 @@ int main(int argc, char** argv) {
         std::cerr << "[wfmash::mashmap] Mapped query in " << timeMapQuery.count() << "s, results saved to: " << map_parameters.outFileName << std::endl;
 
         if (yeet_parameters.approx_mapping) {
+            std::cout.flush();
+            skch::CommonFunc::checkOutput(std::cout, map_parameters.outFileName, "write/flush");
+            if (std::fflush(stdout) != 0 || close(STDOUT_FILENO) != 0) {
+                std::cerr << "[wfmash] Error: close failed for output " << map_parameters.outFileName << ": " << std::strerror(errno) << std::endl;
+                return 1;
+            }
             return 0;
         }
         
